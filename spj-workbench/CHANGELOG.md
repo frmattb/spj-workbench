@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3 — 2026-12-08
+
+- Move the base image from Debian Bookworm to Trixie. Bookworm's
+  android-tools (29.0.6) predates wireless-debugging pairing, so it
+  could not connect to the St Patrick sacristy display at all; Trixie's
+  android-tools (34.x) has "adb pair" and TLS connect. Found during
+  the workbench's first real device test.
+
 ## 1.0.2 — 2026-12-08
 
 - Fix SSH login being refused: useradd leaves the workbench account
