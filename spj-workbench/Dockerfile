@@ -13,10 +13,14 @@
 
 # The base image is hardcoded on purpose: at the first install the
 # Supervisor ignored build.yaml's build_from and built on its default
-# Alpine base, where apt-get does not exist. debian:bookworm-slim is a
-# multi-arch image (aarch64, armv7, amd64), so no per-arch selection is
+# Alpine base, where apt-get does not exist. The Debian slim images are
+# multi-arch (aarch64, armv7, amd64), so no per-arch selection is
 # needed and the build no longer depends on build.yaml being honored.
-FROM debian:bookworm-slim
+#
+# Trixie, not Bookworm: Bookworm's android-tools is 29.0.6, too old for
+# modern wireless debugging (no "adb pair", no TLS connect — every
+# Android 11+ device needs both). Trixie's android-tools is 34.x.
+FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
