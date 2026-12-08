@@ -1,0 +1,23 @@
+name: St Patrick Workbench
+version: 1.0.0
+slug: spj_workbench
+description: >-
+  Lux's general-purpose workbench at St Patrick: adb/fastboot for frames and
+  Android devices, Python, and network diagnostics. Key-only SSH access,
+  LAN-only, no Home Assistant API and no Docker socket.
+arch:
+  - aarch64
+  - armv7
+  - amd64
+startup: application
+boot: auto
+init: false
+usb: true
+ports:
+  22/tcp: 2223
+ports_description:
+  22/tcp: Workbench SSH (key-only, user "workbench")
+options:
+  authorized_key: ""
+schema:
+  authorized_key: str
