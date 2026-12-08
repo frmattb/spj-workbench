@@ -32,8 +32,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /run/sshd /data
 
 # The workbench user lives in /data so its home (ADB keys, staged work)
-# persists across add-on rebuilds and updates.
+# persists across add-on rebuilds and updates. The usermod matters:
+# useradd leaves the account locked ("!" password field), and Debian's
+# sshd with UsePAM no then refuses even public-key logins. "*" means
+# no password login is possible, but the account is not locked.
 RUN useradd --home-dir /data --shell /bin/bash --uid 1000 workbench \
+    && usermod -p '*' workbench \
     && chown workbench:workbench /data
 
 COPY run.sh /run.sh
