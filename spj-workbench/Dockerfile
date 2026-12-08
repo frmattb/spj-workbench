@@ -11,8 +11,12 @@
 # no Supervisor API, no HA config mounts. USB is the one hardware door,
 # for plugging frames into the Pi.
 
-ARG BUILD_FROM
-FROM $BUILD_FROM
+# The base image is hardcoded on purpose: at the first install the
+# Supervisor ignored build.yaml's build_from and built on its default
+# Alpine base, where apt-get does not exist. debian:bookworm-slim is a
+# multi-arch image (aarch64, armv7, amd64), so no per-arch selection is
+# needed and the build no longer depends on build.yaml being honored.
+FROM debian:bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
