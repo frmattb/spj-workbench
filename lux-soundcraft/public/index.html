@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>St Patrick Sound — Mockup Mixer</title>
+<style>
+  :root{--bg:#14171c;--panel:#1e232b;--ink:#e8ecf1;--mut:#8b95a5;--acc:#4da3ff;--red:#e5484d;--grn:#46a758}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+  header{display:flex;gap:16px;align-items:center;padding:12px 18px;background:var(--panel);flex-wrap:wrap}
+  header h1{font-size:19px;margin:0}.dot{width:12px;height:12px;border-radius:50%;background:var(--red);display:inline-block}
+  .dot.on{background:var(--grn)}#status{color:var(--mut)}#last{margin-left:auto;color:var(--mut);font-size:13px}
+  #strips{display:flex;gap:10px;padding:16px;overflow-x:auto;align-items:stretch}
+  .strip{background:var(--panel);border-radius:12px;padding:12px 8px;width:104px;flex:0 0 auto;text-align:center}
+  .strip.master{outline:2px solid var(--acc)}
+  .name{font-weight:600;font-size:14px;min-height:36px;overflow:hidden}
+  .meter{height:8px;background:#0c0e11;border-radius:4px;margin:8px 4px;overflow:hidden}
+  .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--grn),#f5d90a,var(--red));transition:width .2s}
+  input[type=range]{writing-mode:vertical-lr;direction:rtl;width:44px;height:300px;accent-color:var(--acc)}
+  .db{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px;min-height:18px}
+  button{border:0;border-radius:8px;padding:12px 6px;width:100%;font-weight:700;cursor:pointer;background:#2c333f;color:var(--ink)}
+  button.muted{background:var(--red);color:#fff}
+  #muteAll{width:auto;padding:12px 22px}#muteAll.muted{background:var(--red);color:#fff}
+  #tokenbar{padding:10px 18px;background:#3a2b12;color:#ffd88a;display:none}
+  #tokenbar input{padding:8px;border-radius:6px;border:0;width:280px}
+</style></head><body>
+<header><h1>St Patrick Sound</h1><span class="dot" id="dot"></span><span id="status">connecting…</span>
+<button id="muteAll">MUTE ALL</button><span id="last"></span></header>
+<div id="tokenbar">Board token needed: <input id="tokenIn" placeholder="paste token"> <button id="tokenSave" style="width:auto;padding:8px 16px">Save</button></div>
+<main id="strips"></main>
+<script>
+const $=s=>document.querySelector(s);
+let token=localStorage.getItem('scToken')||new URLSearchParams(location.search).get('token')||'';
+if(token)localStorage.setItem('scToken',token);
+let state=null, dragging=null;
+const db=v=>v<=0.001?'-∞':(40*Math.log10(v/0.75)).toFixed(1)+' dB'; // approx Ui taper display
+async function script(name,args){
+  const r=await fetch('/api/scripts/'+name,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({...args,issuedAt:Date.now()})});
+  if(r.status===401)$('#tokenbar').style.display='block';
+  return r.json().catch(()=>({}));
+}
+function strip(c,isMaster){
+  const el=document.createElement('div');el.className='strip'+(isMaster?' master':'');
+  el.innerHTML=`<div class="name">${c.name}</div><div class="meter"><i></i></div>
+    <input type="range" min="0" max="1" step="0.005"><div class="db"></div>
+    ${isMaster?'':'<button>MUTE</button>'}`;
+  const range=el.querySelector('input'),dbEl=el.querySelector('.db'),meter=el.querySelector('.meter i'),btn=el.querySelector('button');
+  range.addEventListener('pointerdown',()=>dragging=el);
+  addEventListener('pointerup',()=>dragging=null);
+  range.addEventListener('input',()=>{dbEl.textContent=db(+range.value);
+    script(isMaster?'set_master':'set_level',isMaster?{level:+range.value}:{channel:c.n,level:+range.value});});
+  if(btn)btn.onclick=()=>script('mute_channel',{channel:c.n,mute:!c.mute});
+  el._update=s=>{const cur=isMaster?s.master:s.channels[c.n-1];
+    if(dragging!==el){range.value=cur.level;dbEl.textContent=db(cur.level);}
+    meter.style.width=Math.round((cur.meter||0)*100)+'%';
+    if(btn){btn.classList.toggle('muted',cur.mute);btn.textContent=cur.mute?'MUTED':'MUTE';}};
+  return el;
+}
+let built=false;
+function render(s){state=s;
+  $('#dot').className='dot'+(s.connected?' on':'');
+  $('#status').textContent=s.connected?(s.mode==='simulated'?'simulated mixer':'mixer connected'):'mixer off — last known state';
+  $('#last').textContent=s.lastAction||'';
+  $('#muteAll').classList.toggle('muted',s.muteAll);
+  const main=$('#strips');
+  if(!built){built=true;s.channels.forEach(c=>main.append(strip(c,false)));
+    main.append(strip({name:'MASTER'},true));}
+  [...main.children].forEach(el=>el._update(s));
+}
+$('#muteAll').onclick=()=>state&&script('mute_all',{mute:!state.muteAll});
+$('#tokenSave').onclick=()=>{token=$('#tokenIn').value.trim();localStorage.setItem('scToken',token);location.reload();};
+function connect(){
+  const ws=new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  ws.onmessage=e=>render(JSON.parse(e.data).state);
+  ws.onclose=()=>{setTimeout(connect,2000);fetch('/api/state',{headers:{Authorization:'Bearer '+token}})
+    .then(r=>{if(r.status===401)$('#tokenbar').style.display='block';});};
+}
+connect();
+</script></body></html>
