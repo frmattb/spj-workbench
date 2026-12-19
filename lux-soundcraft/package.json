@@ -1,0 +1,1 @@
+{"name":"lux-soundcraft","version":"0.1.0","private":true,"description":"Soundcraft Ui control: container-served mockup mixer + scripts API","main":"server.js","scripts":{"start":"node server.js","test":"node test/sim-test.js"},"engines":{"node":">=20"},"dependencies":{"soundcraft-ui-connection":"7.1.0","ws":"8.23.4"}}
