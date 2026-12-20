@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>St Patrick Sound — Panel</title>
+<style>
+  :root{--bg:#14171c;--panel:#1e232b;--ink:#e8ecf1;--mut:#8b95a5;--acc:#4da3ff;--red:#e5484d;--grn:#46a758;--amber:#f5a623}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 system-ui,sans-serif;padding:16px;max-width:1100px;margin-inline:auto}
+  header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  header h1{font-size:24px;margin:0}.dot{width:16px;height:16px;border-radius:50%;background:var(--red)}
+  .dot.on{background:var(--grn)}#status{color:var(--mut);font-size:18px}
+  #snap{margin-left:auto;font-size:18px;color:var(--mut)}#snap b{color:var(--ink)}
+  button{border:0;border-radius:14px;cursor:pointer;background:#2c333f;color:var(--ink);font-weight:700}
+  button:active{filter:brightness(1.25)}
+  #restore{width:100%;padding:26px;font-size:26px;background:#23406b;margin-bottom:14px}
+  #restore.armed{background:var(--amber);color:#14171c}
+  .bigrow{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+  .big{padding:30px 10px;font-size:30px}
+  .big small{display:block;font-size:17px;font-weight:600;opacity:.85;margin-top:6px}
+  .muted{background:var(--red)!important;color:#fff!important}
+  .live{background:#1f4d2e!important;color:#fff!important}
+  #choirFader{background:var(--panel);border-radius:14px;padding:16px 20px;margin-bottom:14px}
+  #choirFader label{font-size:20px;font-weight:700;display:flex;justify-content:space-between}
+  #choirFader input{width:100%;height:56px;accent-color:var(--acc)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+  .grid button{padding:22px 8px;font-size:20px}
+  .grid small{display:block;font-size:15px;font-weight:600;opacity:.85;margin-top:4px}
+  .row{display:flex;gap:14px;flex-wrap:wrap}
+  #muteAll{flex:1;padding:24px;font-size:22px}
+  #back{flex:1;padding:24px;font-size:22px;text-align:center;text-decoration:none;background:#2c333f;color:var(--ink);border-radius:14px;font-weight:700;display:none}
+  #tokenbar{padding:14px;background:#3a2b12;color:#ffd88a;border-radius:12px;display:none;margin-bottom:14px}
+  #tokenbar input{padding:10px;border-radius:8px;border:0;width:280px;font-size:17px}
+  #last{color:var(--mut);font-size:15px;margin-top:12px;min-height:20px}
+  @media(max-width:640px){.bigrow{grid-template-columns:1fr}.big{font-size:26px}}
+</style></head><body>
+<header><h1>St Patrick Sound</h1><span class="dot" id="dot"></span><span id="status">connecting…</span>
+<span id="snap"></span></header>
+<div id="tokenbar">Board token needed (once, on this device): <input id="tokenIn" placeholder="paste token">
+<button id="tokenSave" style="padding:10px 18px">Save</button></div>
+
+<button id="restore">Restore SundayMass</button>
+
+<div class="bigrow">
+  <button class="big" id="altarBtn">ALTAR<small></small></button>
+  <button class="big" id="choirBtn">CHOIR<small></small></button>
+</div>
+
+<div id="choirFader"><label><span>Choir level</span><span id="choirDb"></span></label>
+<input type="range" id="choirRange" min="0" max="0.85" step="0.005"></div>
+
+<div class="grid" id="smallMutes"></div>
+
+<div class="row">
+  <button id="muteAll">MUTE ALL</button>
+  <a id="back" href="#">← Back to board</a>
+</div>
+<div id="last"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+let token=localStorage.getItem('scToken')||new URLSearchParams(location.search).get('token')||'';
+if(token)localStorage.setItem('scToken',token);
+let state=null, restoreArmed=false, savedMutes=null, dragging=false;
+const DBT=[-999,-80.4,-72.7,-67.9,-64.3,-61.7,-59.8,-58,-56.2,-54.5,-52.9,-51.2,-49.6,-48.1,-46.6,-45.1,-43.6,-42.2,-40.8,-39.5,-38.2,-36.9,-35.7,-34.5,-33.3,-32.1,-31,-29.9,-28.9,-27.8,-26.8,-25.9,-24.9,-24,-23.1,-22.2,-21.4,-20.5,-19.7,-18.9,-18.2,-17.4,-16.7,-16,-15.3,-14.7,-14,-13.4,-12.8,-12.2,-11.6,-11.1,-10.5,-10,-9.4,-8.9,-8.4,-8,-7.5,-7,-6.6,-6.1,-5.7,-5.3,-4.8,-4.4,-4,-3.6,-3.2,-2.8,-2.4,-2.1,-1.7,-1.3,-0.9,-0.5,-0.2,0.2,0.6,0.9,1.3,1.7,2.1,2.5,2.9,3.2,3.6,4,4.5,4.9,5.3,5.7,6.2,6.6,7.1,7.5,8,8.5,9,9.5,10];
+const db=v=>{if(v<=0.002)return'-∞ dB';const x=Math.min(1,v)*100,i=Math.floor(x),f=x-i;
+  return (i>=100?DBT[100]:DBT[i]+(DBT[i+1]-DBT[i])*f).toFixed(1)+' dB';};
+async function script(name,args){
+  const r=await fetch('/api/scripts/'+name,{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({...args,issuedAt:Date.now()})});
+  if(r.status===401)$('#tokenbar').style.display='block';
+  return r.json().catch(()=>({}));
+}
+const byName=(s,name,fallback)=>s.channels.find(c=>c.name.trim().toUpperCase()===name)||s.channels[fallback-1];
+function muteBtn(el,c,label){
+  el.className=el.className.replace(/\b(muted|live)\b/g,'').trim()+(c.mute?' muted':' live');
+  el.firstChild.textContent=label;
+  el.querySelector('small').textContent=c.mute?'MUTED — tap to unmute':'live — tap to mute';
+  el.onclick=()=>script('mute_channel',{channel:c.n,mute:!c.mute});
+}
+let smallBuilt='';
+function render(s){state=s;
+  $('#dot').className='dot'+(s.connected?' on':'');
+  $('#status').textContent=s.connected?(s.mode==='simulated'?'simulated mixer':'mixer connected'):'mixer off — last known state';
+  $('#snap').innerHTML=s.snapshot?('Snapshot: <b>'+s.snapshot+'</b>'):'';
+  if(s.boardUrl){const b=$('#back');b.href=s.boardUrl;b.style.display='block';}
+  const altar=byName(s,'ALTAR',3), choir=byName(s,'CHOIR',8);
+  muteBtn($('#altarBtn'),altar,'ALTAR');
+  muteBtn($('#choirBtn'),choir,'CHOIR');
+  if(!dragging){$('#choirRange').value=choir.level;$('#choirDb').textContent=db(choir.level);}
+  const others=s.channels.filter(c=>c!==altar&&c!==choir);
+  const key=others.map(c=>c.n+':'+c.name).join('|');
+  if(key!==smallBuilt){smallBuilt=key;const g=$('#smallMutes');g.innerHTML='';
+    others.forEach(c=>{const b=document.createElement('button');b.innerHTML='<span></span><small></small>';b.dataset.n=c.n;g.append(b);});}
+  [...$('#smallMutes').children].forEach(b=>{
+    const c=s.channels[+b.dataset.n-1];
+    b.className=c.mute?'muted':'live';
+    b.querySelector('span').textContent=c.name;
+    b.querySelector('small').textContent=c.mute?'MUTED':'live';
+    b.onclick=()=>script('mute_channel',{channel:c.n,mute:!c.mute});
+  });
+  const ma=$('#muteAll');
+  ma.className=savedMutes?'muted':'';
+  ma.textContent=savedMutes?'RESTORE MUTES':'MUTE ALL';
+  $('#last').textContent=s.lastAction||'';
+}
+$('#restore').onclick=async()=>{
+  const b=$('#restore');
+  if(!restoreArmed){restoreArmed=true;b.classList.add('armed');
+    b.textContent='Tap again to restore SundayMass';
+    setTimeout(()=>{restoreArmed=false;b.classList.remove('armed');b.textContent='Restore SundayMass';},4000);
+    return;}
+  restoreArmed=false;b.classList.remove('armed');b.textContent='Restoring…';
+  await script('recall_snapshot',{snapshot:'SundayMass'});
+  setTimeout(()=>b.textContent='Restore SundayMass',1500);
+};
+$('#choirRange').addEventListener('pointerdown',()=>dragging=true);
+addEventListener('pointerup',()=>dragging=false);
+$('#choirRange').addEventListener('input',e=>{
+  $('#choirDb').textContent=db(+e.target.value);
+  if(state)script('set_level',{channel:byName(state,'CHOIR',8).n,level:+e.target.value});
+});
+$('#muteAll').onclick=async()=>{
+  if(!state)return;
+  if(savedMutes){const prev=savedMutes;savedMutes=null;
+    for(const c of state.channels)if(prev[c.n]!==c.mute)await script('mute_channel',{channel:c.n,mute:prev[c.n]});
+  }else{savedMutes={};state.channels.forEach(c=>savedMutes[c.n]=c.mute);
+    for(const c of state.channels)if(!c.mute)await script('mute_channel',{channel:c.n,mute:true});
+  }
+  render(state);
+};
+$('#tokenSave').onclick=()=>{token=$('#tokenIn').value.trim();localStorage.setItem('scToken',token);location.reload();};
+function connect(){
+  const ws=new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  ws.onmessage=e=>render(JSON.parse(e.data).state);
+  ws.onclose=()=>{setTimeout(connect,2000);
+    fetch('/api/state',{headers:{Authorization:'Bearer '+token}})
+      .then(r=>{if(r.status===401)$('#tokenbar').style.display='block';});};
+}
+connect();
+</script></body></html>
