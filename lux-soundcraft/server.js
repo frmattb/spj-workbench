@@ -46,7 +46,7 @@ function audit(entry) {
 
 // ---------- state (last-good cache; mixer broadcast is truth) ----------
 const state = {
-  version: '0.1.1',
+  version: '0.1.2',
   mode: cfg.sim ? 'simulated' : 'mixer',
   connected: false,
   mixerIp: cfg.mixerIp || null,
@@ -221,6 +221,6 @@ if (cfg.sim) setInterval(() => {
 }, 250);
 
 server.listen(cfg.port, () => {
-  console.log(`lux-soundcraft v0.1.1 on :${cfg.port} mode=${state.mode} mixer=${cfg.mixerIp || '(none)'} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
+  console.log(`lux-soundcraft v0.1.2 on :${cfg.port} mode=${state.mode} mixer=${cfg.mixerIp || '(none)'} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
   connectMixer().catch(e => console.error(e));
 });
