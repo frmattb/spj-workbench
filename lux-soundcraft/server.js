@@ -32,6 +32,7 @@ function loadOptions() {
     masterCeiling: +(env.MASTER_CEILING || o.master_ceiling || 0.8),
     channelCeiling: +(env.CHANNEL_CEILING || o.channel_ceiling || 0.85),
     sim: env.MIXER_MODE === 'sim' || o.simulated === true || !(env.MIXER_IP || o.mixer_ip),
+    boardUrl: env.BOARD_URL || o.board_url || '',
     dataDir: env.DATA_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data')),
   };
 }
@@ -46,12 +47,15 @@ function audit(entry) {
 
 // ---------- state (last-good cache; mixer broadcast is truth) ----------
 const state = {
-  version: '0.1.2',
+  version: '0.2.0',
   mode: cfg.sim ? 'simulated' : 'mixer',
   connected: false,
   mixerIp: cfg.mixerIp || null,
   master: { level: 0, ceiling: cfg.masterCeiling },
   muteAll: false,
+  show: null,
+  snapshot: null,
+  boardUrl: cfg.boardUrl || null,
   channels: Array.from({ length: cfg.channelCount }, (_, i) => ({
     n: i + 1,
     name: (cfg.channelNames[i] || '').trim() || `Ch ${i + 1}`,
@@ -74,6 +78,9 @@ async function connectMixer() {
     // gentle simulated levels so meters/faders have something to show
     state.channels.forEach((c, i) => { c.level = i < 4 ? 0.55 : 0; c.mute = i >= 4; });
     state.master.level = 0.6;
+    const simNames = ['PULPIT','CANTOR','ALTAR','HAND HELD','PRIEST','DEACON','CH 7','CHOIR'];
+    state.channels.forEach((c, i) => { if (simNames[i] && /^Ch /.test(c.name)) c.name = simNames[i]; });
+    state.show = 'Default'; state.snapshot = 'SundayMass';
     touch('simulated mixer ready');
     return;
   }
@@ -95,6 +102,8 @@ async function connectMixer() {
     ch.name$.subscribe(v => { if (v) { c.name = v; touch(); } });
   });
   mixer.master.faderLevel$.subscribe(v => { if (typeof v === 'number') { state.master.level = v; touch(); } });
+  mixer.shows.currentShow$.subscribe(v => { if (v) { state.show = v; touch(); } });
+  mixer.shows.currentSnapshot$.subscribe(v => { if (v) { state.snapshot = v; touch(); } });
   mixer.muteGroup('all').state$.subscribe(v => { state.muteAll = !!v; touch(); });
   // Single-flight connect with timeout + retry. The mixer is normally OFF
   // (powered only when about to be used), so a failed attempt is routine:
@@ -138,6 +147,13 @@ const scripts = {
     if (mixer) mixer.master.setFaderLevel(applied); else state.master.level = applied;
     return { requested: +level, applied, clamped: applied !== +level };
   },
+  recall_snapshot({ show, snapshot }) {
+    const sh = show || state.show || 'Default';
+    const sn = snapshot || 'SundayMass';
+    if (mixer) mixer.shows.loadSnapshot(sh, sn);
+    else state.snapshot = sn;
+    return { show: sh, snapshot: sn };
+  },
   mute_all({ mute }) {
     if (mixer) { if (mute) mixer.muteGroup('all').mute(); else mixer.muteGroup('all').unmute(); }
     else state.muteAll = !!mute;
@@ -159,6 +175,7 @@ function authed(req, url) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 const indexHtml = () => fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+const panelHtml = () => fs.readFileSync(path.join(__dirname, 'public', 'panel.html'));
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -166,6 +183,9 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/health') return json(200, { ok: true, version: state.version, mode: state.mode, connected: state.connected });
   if (url.pathname === '/' || url.pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(indexHtml());
+  }
+  if (url.pathname === '/panel' || url.pathname === '/panel.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(panelHtml());
   }
   if (!url.pathname.startsWith('/api/')) return json(404, { error: 'not found' });
   if (!authed(req, url)) return json(401, { error: 'unauthorized' });
@@ -221,6 +241,6 @@ if (cfg.sim) setInterval(() => {
 }, 250);
 
 server.listen(cfg.port, () => {
-  console.log(`lux-soundcraft v0.1.2 on :${cfg.port} mode=${state.mode} mixer=${cfg.mixerIp || '(none)'} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
+  console.log(`lux-soundcraft v0.2.0 on :${cfg.port} mode=${state.mode} mixer=${cfg.mixerIp || '(none)'} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
   connectMixer().catch(e => console.error(e));
 });
