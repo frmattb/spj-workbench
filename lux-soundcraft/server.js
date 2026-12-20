@@ -25,7 +25,7 @@ function loadOptions() {
   const env = process.env;
   return {
     port: +(env.PORT || o.port || 8796),
-    mixerIp: env.MIXER_IP || o.mixer_ip || '',
+    mixerIp: (env.MIXER_IP || o.mixer_ip || '').trim().replace(/^(wss?|https?):\/\//, '').replace(/\/$/, ''),
     token: env.BOARD_TOKEN || o.board_token || '',
     channelCount: +(env.CHANNEL_COUNT || o.channel_count || 16),
     channelNames: (env.CHANNEL_NAMES ? env.CHANNEL_NAMES.split(',') : o.channel_names) || [],
@@ -46,7 +46,7 @@ function audit(entry) {
 
 // ---------- state (last-good cache; mixer broadcast is truth) ----------
 const state = {
-  version: '0.1.0',
+  version: '0.1.1',
   mode: cfg.sim ? 'simulated' : 'mixer',
   connected: false,
   mixerIp: cfg.mixerIp || null,
@@ -78,11 +78,11 @@ async function connectMixer() {
     return;
   }
   const { SoundcraftUI } = require('soundcraft-ui-connection');
-  global.WebSocket = require('ws');
-  mixer = new SoundcraftUI(cfg.mixerIp);
+  mixer = new SoundcraftUI({ targetIP: cfg.mixerIp, webSocketCtor: require('ws') });
   mixer.status$.subscribe(ev => {
     const was = state.connected;
-    state.connected = ev.type === 'open';
+    state.connected = String(ev.type).toLowerCase() === 'open';
+    console.log(`[mixer] status=${ev.type} ip=${cfg.mixerIp}`);
     if (state.connected && !was) audit({ event: 'mixer-connected', ip: cfg.mixerIp });
     if (!state.connected && was) audit({ event: 'mixer-disconnected' });
     touch();
@@ -96,11 +96,25 @@ async function connectMixer() {
   });
   mixer.master.faderLevel$.subscribe(v => { if (typeof v === 'number') { state.master.level = v; touch(); } });
   mixer.muteGroup('all').state$.subscribe(v => { state.muteAll = !!v; touch(); });
-  try { await mixer.connect(); } catch (e) { console.error('mixer connect failed:', e.message); }
-  // reconnect loop: read-only resync, never replay commands
-  setInterval(async () => {
-    if (!state.connected) { try { await mixer.reconnect(); } catch {} }
-  }, 10000);
+  // Single-flight connect with timeout + retry. The mixer is normally OFF
+  // (powered only when about to be used), so a failed attempt is routine:
+  // log it plainly, wait, try again. Read-only resync; never replay commands.
+  let first = true;
+  const attempt = async () => {
+    if (state.connected) return;
+    console.log(`[mixer] connecting to ${cfg.mixerIp} ...`);
+    try {
+      const p = first ? mixer.connect() : mixer.reconnect();
+      first = false;
+      await Promise.race([p, new Promise((_, rej) =>
+        setTimeout(() => rej(new Error('connect timeout 8s')), 8000))]);
+      console.log(`[mixer] connected to ${cfg.mixerIp}`);
+    } catch (e) {
+      console.error(`[mixer] connect to ${cfg.mixerIp} failed: ${e.message} (mixer off? retry in 10s)`);
+    }
+    if (!state.connected) setTimeout(attempt, 10000);
+  };
+  attempt();
 }
 
 // ---------- scripts layer (the stable abstraction) ----------
@@ -207,6 +221,6 @@ if (cfg.sim) setInterval(() => {
 }, 250);
 
 server.listen(cfg.port, () => {
-  console.log(`lux-soundcraft v0.1 on :${cfg.port} mode=${state.mode} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
+  console.log(`lux-soundcraft v0.1.1 on :${cfg.port} mode=${state.mode} mixer=${cfg.mixerIp || '(none)'} token=${cfg.token ? 'set' : 'NOT SET (API closed)'}`);
   connectMixer().catch(e => console.error(e));
 });
