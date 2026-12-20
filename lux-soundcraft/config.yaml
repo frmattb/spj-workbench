@@ -1,5 +1,5 @@
 name: Lux Soundcraft
-version: "0.1.0"
+version: "0.1.1"
 slug: lux-soundcraft
 description: Soundcraft Ui control — container-served mockup mixer + scripts API (v0.1, Phase A)
 arch:
